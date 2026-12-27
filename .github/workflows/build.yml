@@ -74,6 +74,12 @@ jobs:
           # GITHUB_TOKEN lifts that limit; no secret is exposed.
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          # macOS ARM64: run 52173383145 died with FatalProcessOutOfMemory
+          # in the esbuild bundle child process. Gulp itself launches with
+          # --max-old-space-size=8192, but the child spawned via
+          # process.execPath does not inherit CLI flags; NODE_OPTIONS does
+          # propagate to that child. Scoped to macOS only.
+          NODE_OPTIONS: ${{ runner.os == 'macOS' && '--max-old-space-size=8192' || '' }}
         run: bash scripts/build-web.sh
 
       - name: Smoke check del artefacto web
