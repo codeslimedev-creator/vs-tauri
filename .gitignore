@@ -1,0 +1,6 @@
+node_modules/
+out/
+vscode-web/
+*.tar.gz
+*.zip
+.DS_Store

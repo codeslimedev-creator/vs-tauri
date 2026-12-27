@@ -1,0 +1,95 @@
+name: Build vs-tauri (VS Code OSS + Rustron)
+
+# Compiles the full VS Code OSS web workbench (microsoft/vscode) and
+# packages it with Rustron (Rust engine + system webview + Bun main),
+# Electron-style: bun run build:web && bun run make — no Rust commands
+# for app code. The Rustron engine binary comes from Rustron Releases.
+#
+# Triggers: push to main, tags v*, manual workflow_dispatch.
+# Artifacts: vs-tauri-<os>-<arch> package (tar.gz / zip) + vscode-web.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VSCODE_REF: ${{ vars.VSCODE_REF || 'main' }}
+  RUTRON_VERSION: v0.1.0
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x64
+          - os: windows-latest
+            arch: x64
+          - os: macos-latest
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node 24 (VS Code 1.152 exige 24.23 x64)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install pnpm (VS Code packageManager)
+        run: corepack enable && corepack prepare pnpm@12.26.0 --activate
+
+      - name: Linux deps (WebKitGTK para el webview de Rustron)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Clone VS Code OSS completo
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$VSCODE_REF" https://github.com/microsoft/vscode ../vscode-src
+          echo "VSCODE_SRC=$GITHUB_WORKSPACE/../vscode-src" >> "$GITHUB_ENV"
+
+      - name: Compilar VS Code web (gulp vscode-web)
+        shell: bash
+        run: bash scripts/build-web.sh
+
+      - name: Smoke check del artefacto web
+        shell: bash
+        run: |
+          test -f vscode-web/out/vs/code/browser/workbench/workbench.js
+          test -d vscode-web/extensions
+          ls vscode-web/extensions | head -20
+          bun run check
+
+      - name: Empaquetar con Rustron (bun run make)
+        shell: bash
+        run: bun run make
+
+      - name: Subir paquete Rustron
+        uses: actions/upload-artifact@v4
+        with:
+          name: vs-tauri-${{ matrix.os }}-${{ matrix.arch }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Subir vscode-web compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscode-web-${{ matrix.os }}-${{ matrix.arch }}
+          path: vscode-web/
+          retention-days: 30

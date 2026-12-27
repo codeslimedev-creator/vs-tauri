@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VS Tauri — Code OSS en Rustron</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1e1e1e; }
+    iframe { border: 0; width: 100%; height: 100%; display: block; }
+    #fallback { font-family: system-ui, sans-serif; color: #ddd; padding: 2rem; max-width: 860px; line-height: 1.55; }
+    #fallback code { background: #333; padding: .1rem .35rem; border-radius: 4px; }
+    #fallback pre { background: #111; padding: 1rem; border-radius: 8px; overflow: auto; }
+    #fallback button { padding: .5rem 1rem; margin-right: .5rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <!--
+    vs-tauri loader (Rustron renderer).
+    The real VS Code OSS web workbench is served by server.ts (Bun) and
+    loaded in the iframe below. If the vscode-web build is missing, the
+    server itself serves an honest status page (no fake editor).
+    WSL bridge channels live in main.ts (Bun main process):
+    wsl:list, wsl:status, wsl:exec, ext:list-bundled, ext:install-remote.
+  -->
+  <iframe id="wb" title="VS Code OSS workbench"></iframe>
+  <div id="fallback" hidden>
+    <h1>VS Tauri</h1>
+    <p>Motor Rustron (Rust + webview del sistema) · Proceso principal en Bun · Workbench VS Code OSS web.</p>
+    <p>
+      <button id="ping">Ping a Bun</button>
+      <button id="info">App info</button>
+      <button id="wsl">WSL status</button>
+      <button id="exts">Extensiones OSS</button>
+    </p>
+    <pre id="out"></pre>
+  </div>
+<script>
+  const out = document.getElementById('out');
+  const log = (s) => { out.textContent += s + '\n'; };
+  const ipc = window.rustron && window.rustron.ipcRenderer;
+
+  async function probe() {
+    // If the Bun server isn't up yet, the iframe stays blank; show fallback UI.
+    try {
+      const r = await fetch('http://127.0.0.1:49152/api/status');
+      if (r.ok) {
+        document.getElementById('fallback').hidden = true;
+        document.getElementById('wb').src = 'http://127.0.0.1:49152/';
+        return;
+      }
+      throw new Error('HTTP ' + r.status);
+    } catch (e) {
+      document.getElementById('fallback').hidden = false;
+      log('Servidor web no responde todavía (' + e + '). Arranca con: bun server.ts');
+      log('Luego recarga la ventana.');
+    }
+  }
+  probe();
+
+  if (ipc) {
+    document.getElementById('ping').onclick = async () => log('ping -> ' + JSON.stringify(await ipc.invoke('ping', 'hola bun')));
+    document.getElementById('info').onclick = async () => log('app:info -> ' + JSON.stringify(await ipc.invoke('app:info')));
+    document.getElementById('wsl').onclick = async () => log('wsl:status -> ' + JSON.stringify(await ipc.invoke('wsl:status')));
+    document.getElementById('exts').onclick = async () => {
+      const exts = await ipc.invoke('ext:list-bundled');
+      log('extensiones OSS (' + exts.length + '): ' + exts.slice(0, 20).join(', ') + (exts.length > 20 ? ', …' : ''));
+    };
+    ipc.on('saludo', (_e, payload) => log('evento saludo -> ' + JSON.stringify(payload)));
+    ipc.send('renderer:ready');
+  }
+</script>
+</body>
+</html>
