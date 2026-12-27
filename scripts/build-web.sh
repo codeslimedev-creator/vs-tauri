@@ -7,8 +7,11 @@
 #     refuses Node 22 and arm64 mismatches.
 #   - pnpm workspace install, then: pnpm run gulp vscode-web
 # Output: <clone>/vscode-web/{out,extensions,...} — in vscode 1.152 the
-# gulpfile writes BUILD_ROOT = parent of build/ = the clone root itself
-# (build/gulpfile.vscode.web.ts: REPO_ROOT = dirname(import.meta.dirname)).
+# gulpfile writes BUILD_ROOT = parent of REPO_ROOT, where REPO_ROOT =
+# dirname(import.meta.dirname) = <clone>/build, so BUILD_ROOT = <clone>
+# (build/gulpfile.vscode.web.ts:21-22,34). The packaged layout renames
+# out-vscode-web/** to out/** and drops .build/web/extensions to
+# extensions/ (gulpfile.vscode.web.ts:37-40).
 #
 # Usage:
 #   VSCODE_SRC=/path/to/vscode bun run build:web
@@ -45,8 +48,14 @@ echo "==> gulp vscode-web (compila cliente web + extensiones web)…"
 pnpm run gulp vscode-web
 
 BUILT="$SRC/vscode-web"
-if [ ! -f "$BUILT/out/vs/code/browser/workbench/workbench.js" ]; then
-  echo "ERROR: no apareció $BUILT/out/.../workbench.js" >&2; exit 1
+# The 'web' bundle target ships workbench.web.main.internal.js (embedder
+# API), not the browser shell; the shell (workbench.js) belongs to the
+# 'server-web' target. Detect the real packaged entry, list what exists
+# on failure, and accept either layout.
+if [ ! -f "$BUILT/out/vs/workbench/workbench.web.main.internal.js" ] && [ ! -f "$BUILT/out/vs/code/browser/workbench/workbench.js" ]; then
+  echo "ERROR: no apareció el bundle web en $BUILT/out/:" >&2
+  find "$BUILT/out" -maxdepth 4 -name '*.js' 2>/dev/null | head -30 >&2
+  exit 1
 fi
 
 echo "==> Copiando a $ROOT/vscode-web …"

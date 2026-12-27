@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const WEB = join(ROOT, "vscode-web");
-const wbJs = join(WEB, "out", "vs", "code", "browser", "workbench", "workbench.js");
+const wbJs = join(WEB, "out", "vs", "workbench", "workbench.web.main.internal.js");
 const extDir = join(WEB, "extensions");
 const exts = existsSync(extDir)
   ? readdirSync(extDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)

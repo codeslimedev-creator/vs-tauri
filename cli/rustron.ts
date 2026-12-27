@@ -96,7 +96,7 @@ function assemble(appDir: string, pkg: Pkg, engineExe: string, outDir: string) {
   // server.ts (Bun) can serve it from the packaged app. Skipped gracefully
   // when the web build has not been generated yet.
   const webSrc = join(appDir, "vscode-web");
-  if (existsSync(join(webSrc, "out", "vs", "code", "browser", "workbench", "workbench.js"))) {
+  if (existsSync(join(webSrc, "out", "vs", "workbench", "workbench.web.main.internal.js"))) {
     const webDest = join(outDir, "vscode-web");
     console.log(`Copying vscode-web/ -> ${webDest} …`);
     rmSync(webDest, { recursive: true, force: true });

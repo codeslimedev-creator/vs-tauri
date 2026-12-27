@@ -1,11 +1,17 @@
 // vs-tauri server — Bun HTTP server for the VS Code OSS web workbench.
 //
-// Serves the `vscode-web` build output (scripts/build-web.sh) and renders
-// workbench.html with the exact placeholders VS Code expects:
+// Serves the `vscode-web` build output (scripts/build-web.sh) under
+// /static — same layout as upstream WebClientServer (STATIC_PATH=/static,
+// WORKBENCH_WEB_BASE_URL=<base>/static) — and renders workbench.html with
+// the exact placeholders VS Code expects:
 //   {{WORKBENCH_SCRIPT_NONCE}}, {{WORKBENCH_WEB_BASE_URL}},
 //   {{WORKBENCH_WEB_CONFIGURATION}}, {{WORKBENCH_NLS_URL}},
-//   {{WORKBENCH_NLS_FALLBACK_URL}}
-// (see src/vs/code/browser/workbench/workbench.html in vscode 1.152.0).
+//   {{WORKBENCH_NLS_FALLBACK_URL}}, {{WORKBENCH_AUTH_SESSION}}
+// (see src/vs/server/node/webClientServer.ts in vscode 1.152.0).
+// The 'web' bundle ships workbench.web.main.internal.js (embedder API);
+// the browser shell workbench.js only exists in the 'server-web' target,
+// so this server rewrites the shell script tag to the internal bundle
+// when the shell is absent.
 //
 // Without a vscode-web build present it serves a status page explaining
 // what is missing — never a fake editor.
@@ -43,15 +49,17 @@ function listBundledExtensions(): string[] {
 }
 
 function workbenchConfig(url: URL): object {
-  // IWorkbenchConstructionOptions + folderUri/workspaceUri (UriComponents).
+  // Mirrors upstream workbenchWebConfiguration (webClientServer.ts):
+  // remoteAuthority + serverBasePath + callbackRoute + folder/workspace.
   // folder/workspace arrive via ?folder= / ?workspace= query params, same
-  // as upstream WorkspaceProvider. No remoteAuthority by default: WSL is
-  // handled by the Bun bridge in main.ts (wsl:* channels), not by a
-  // vscode-remote server — see README "WSL" section.
+  // as upstream WorkspaceProvider. WSL itself is handled by the Bun bridge
+  // in main.ts (wsl:* channels) — see README "WSL" section.
   const folder = url.searchParams.get("folder");
   const workspace = url.searchParams.get("workspace");
   const config: Record<string, unknown> = {
-    callbackRoute: "/",
+    remoteAuthority: `vs-tauri:${HOST}:${PORT}`,
+    serverBasePath: "",
+    callbackRoute: "/callback",
     windowIndicator: { label: "$(remote)", tooltip: "VS Tauri — Code OSS en Rustron" },
   };
   if (folder) config.folderUri = { scheme: "file", path: folder };
@@ -66,8 +74,9 @@ function renderWorkbenchHtml(template: string, baseUrl: string, config: object):
     .replaceAll("{{WORKBENCH_SCRIPT_NONCE}}", nonce)
     .replaceAll("{{WORKBENCH_WEB_BASE_URL}}", baseUrl)
     .replaceAll("{{WORKBENCH_WEB_CONFIGURATION}}", escaped)
+    .replaceAll("{{WORKBENCH_AUTH_SESSION}}", "")
     .replaceAll("{{WORKBENCH_NLS_FALLBACK_URL}}", `${baseUrl}/out/nls.messages.js`)
-    .replaceAll("{{WORKBENCH_NLS_URL}}", `${baseUrl}/out/nls.messages.js`);
+    .replaceAll("{{WORKBENCH_NLS_URL}}", "");
 }
 
 function statusPage(): string {
@@ -91,15 +100,17 @@ La extensión oficial <code>ms-vscode-remote.remote-wsl</code> es propietaria y 
 
 async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  const baseUrl = `http://${HOST}:${PORT}`;
+  const baseUrl = `http://${HOST}:${PORT}/static`;
 
   if (url.pathname === "/api/status") {
-    const wb = join(WEB_DIR, "out", "vs", "code", "browser", "workbench", "workbench.js");
+    const wb = join(WEB_DIR, "out", "vs", "workbench", "workbench.web.main.internal.js");
+    const shell = join(WEB_DIR, "out", "vs", "code", "browser", "workbench", "workbench.js");
     return Response.json({
       app: "vs-tauri",
       engine: "rustron (tao + wry system webview)",
       mainProcess: "bun",
-      webBuildPresent: existsSync(wb),
+      webBuildPresent: existsSync(wb) || existsSync(shell),
+      bundle: existsSync(wb) ? "workbench.web.main.internal.js" : existsSync(shell) ? "workbench.js (server-web shell)" : null,
       bundledExtensions: listBundledExtensions(),
       port: PORT,
     });
@@ -108,14 +119,21 @@ async function handle(req: Request): Promise<Response> {
   if (url.pathname === "/" || url.pathname === "/index.html") {
     const tplPath = join(WEB_DIR, "out", "vs", "code", "browser", "workbench", "workbench.html");
     if (existsSync(tplPath)) {
-      const html = renderWorkbenchHtml(readFileSync(tplPath, "utf8"), baseUrl, workbenchConfig(url));
+      let html = renderWorkbenchHtml(readFileSync(tplPath, "utf8"), baseUrl, workbenchConfig(url));
+      // 'web' target has no browser shell: point the module script at the
+      // embedder bundle instead of the missing shell file.
+      const shellPath = join(WEB_DIR, "out", "vs", "code", "browser", "workbench", "workbench.js");
+      if (!existsSync(shellPath)) {
+        html = html.replace("/out/vs/code/browser/workbench/workbench.js", "/out/vs/workbench/workbench.web.main.internal.js");
+      }
       return new Response(html, { headers: { "content-type": MIME[".html"] } });
     }
     return new Response(statusPage(), { headers: { "content-type": MIME[".html"] } });
   }
 
-  // Static files from vscode-web/ (out/, extensions/, resources/, node_modules/)
-  const filePath = resolve(join(WEB_DIR, "." + url.pathname));
+  // Static files from vscode-web/ under /static (out/, extensions/, ...)
+  const staticRel = url.pathname.startsWith("/static/") ? url.pathname.slice("/static".length) : url.pathname;
+  const filePath = resolve(join(WEB_DIR, "." + staticRel));
   if (!filePath.startsWith(WEB_DIR) || !existsSync(filePath)) {
     return new Response("Not found", { status: 404 });
   }

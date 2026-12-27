@@ -64,7 +64,7 @@ handle("app:info", () => ({
   engine: "rustron: rust + tao + wry (system webview, no Chromium)",
   mainProcess: "bun " + process.versions.bun,
   platform: process.platform,
-  webBuildPresent: existsSync(join(WEB_DIR, "out", "vs", "code", "browser", "workbench", "workbench.js")),
+  webBuildPresent: existsSync(join(WEB_DIR, "out", "vs", "workbench", "workbench.web.main.internal.js")),
   bundledExtensions: listBundled().length,
 }));
 handle("ext:list-bundled", () => listBundled());

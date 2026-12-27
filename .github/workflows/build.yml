@@ -65,12 +65,18 @@ jobs:
 
       - name: Compilar VS Code web (gulp vscode-web)
         shell: bash
+        env:
+          # @vscode/ripgrep postinstall hits api.github.com unauthenticated
+          # and dies with 403 on macOS runners (rate limit). The default
+          # GITHUB_TOKEN lifts that limit; no secret is exposed.
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/build-web.sh
 
       - name: Smoke check del artefacto web
         shell: bash
         run: |
-          test -f vscode-web/out/vs/code/browser/workbench/workbench.js
+          test -f vscode-web/out/vs/workbench/workbench.web.main.internal.js || test -f vscode-web/out/vs/code/browser/workbench/workbench.js
           test -d vscode-web/extensions
           ls vscode-web/extensions | head -20
           bun run check
