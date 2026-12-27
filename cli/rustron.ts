@@ -99,8 +99,8 @@ function assemble(appDir: string, pkg: Pkg, engineExe: string, outDir: string) {
   if (existsSync(join(webSrc, "out", "vs", "code", "browser", "workbench", "workbench.js"))) {
     const webDest = join(outDir, "vscode-web");
     console.log(`Copying vscode-web/ -> ${webDest} …`);
-    const r = spawnSync("cp", ["-R", webSrc, webDest], { stdio: "inherit" });
-    if (r.status !== 0) { console.error("Failed copying vscode-web/ into the package"); process.exit(r.status ?? 1); }
+    rmSync(webDest, { recursive: true, force: true });
+    require("node:fs").cpSync(webSrc, webDest, { recursive: true });
   } else {
     console.warn("Warning: vscode-web build not found — packaged app will show the status page until `bun run build:web` runs.");
   }
