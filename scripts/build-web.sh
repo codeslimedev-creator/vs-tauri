@@ -4,9 +4,11 @@
 # the packaged output into ./vscode-web so Rustron can serve it.
 #
 # No external clone: the source IS ./vscode. Gulp writes the packaged web
-# build to <vscode>/vscode-web (BUILD_ROOT = clone root, see
-# vscode/build/gulpfile.vscode.web.ts:21-22,34), and we copy that folder
-# to ./vscode-web next to server.ts. One known location, no hunting.
+# build to BUILD_ROOT/vscode-web where BUILD_ROOT = dirname(REPO_ROOT)
+# (vscode/build/gulpfile.vscode.web.ts:21-22,34). With the tree vendored
+# at ./vscode, REPO_ROOT = <root>/vscode and BUILD_ROOT = <root>, so the
+# output lands DIRECTLY in ./vscode-web next to server.ts — no copy step,
+# no hunting for the right folder. One known location.
 #
 # Requirements (upstream): Node 24.23.0+ x64 (same major as .nvmrc),
 # pnpm 12 (packageManager), then: pnpm install && pnpm run gulp vscode-web
@@ -36,7 +38,7 @@ fi
 echo "==> gulp vscode-web (compila cliente web + extensiones web)…"
 pnpm run gulp vscode-web
 
-BUILT="$SRC/vscode-web"
+BUILT="$ROOT/vscode-web"
 # The 'web' bundle target ships workbench.web.main.internal.js (embedder
 # API), not the browser shell; the shell (workbench.js) belongs to the
 # 'server-web' target. Detect the real packaged entry, list what exists
@@ -47,8 +49,5 @@ if [ ! -f "$BUILT/out/vs/workbench/workbench.web.main.internal.js" ] && [ ! -f "
   exit 1
 fi
 
-echo "==> Copiando a $ROOT/vscode-web …"
-rm -rf "$ROOT/vscode-web"
-cp -R "$BUILT" "$ROOT/vscode-web"
 echo "OK: $ROOT/vscode-web ($(du -sh "$ROOT/vscode-web" | cut -f1))"
 echo "Siguiente paso: bun run package   # empaqueta Rustron + Bun + esta app"

@@ -26,7 +26,7 @@ vs-tauri/
 El workflow `.github/workflows/build.yml` hace exactamente eso en cada push a `main` (y en tags `v*`), **sin clonar VS Code en CI**: el checkout ya trae `vscode/` vendorizado.
 
 1. Instala Bun, Node 24 (VS Code 1.152 exige 24.23 x64) y pnpm 12.26.0.
-2. Compila desde `vscode/`: `pnpm install && pnpm run gulp vscode-web`. Gulp escribe la salida empaquetada en `vscode/vscode-web/` y el script la deja en `./vscode-web/` (raíz de la app), que es donde `server.ts` la sirve y Rustron la empaqueta.
+2. Compila desde `vscode/`: `pnpm install && pnpm run gulp vscode-web`. Como el árbol vive en `vscode/`, `BUILD_ROOT` de gulp es la raíz de la app y la salida empaquetada queda directamente en `./vscode-web/`, que es donde `server.ts` la sirve y Rustron la empaqueta — sin copia intermedia.
 3. Empaqueta con Rustron: `bun run make` (motor Rustron v0.1.0 desde Releases + Bun + `main.ts`/`index.html` + `vscode-web/`).
 4. Publica artefactos descargables: `vs-tauri-<os>-<arch>` y `vscode-web-<os>-<arch>` para Linux, Windows y macOS.
 
