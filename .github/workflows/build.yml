@@ -1,9 +1,12 @@
-name: Build vs-tauri (VS Code OSS + Rustron)
-
-# Compiles the full VS Code OSS web workbench (microsoft/vscode) and
-# packages it with Rustron (Rust engine + system webview + Bun main),
-# Electron-style: bun run build:web && bun run make — no Rust commands
-# for app code. The Rustron engine binary comes from Rustron Releases.
+# Build vs-tauri (VS Code OSS vendorizado + Rustron)
+#
+# El árbol COMPLETO de VS Code OSS (microsoft/vscode v1.152.0) vive en
+# ./vscode dentro de ESTE repo. Nada se clona en CI: el checkout de
+# actions/checkout ya trae la fuente, y scripts/build-web.sh compila
+# desde ahí y deja la salida en ./vscode-web (raíz de la app), que es
+# exactamente lo que server.ts sirve y Rustron empaqueta.
+# Electron-style: bun run build:web && bun run make — sin comandos Rust
+# para el código de la app. El motor Rustron viene de Rustron Releases.
 #
 # Triggers: push to main, tags v*, manual workflow_dispatch.
 # Artifacts: vs-tauri-<os>-<arch> package (tar.gz / zip) + vscode-web.
@@ -18,7 +21,6 @@ permissions:
   contents: read
 
 env:
-  VSCODE_REF: ${{ vars.VSCODE_REF || 'main' }}
   RUTRON_VERSION: v0.1.0
 
 jobs:
@@ -57,11 +59,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libxkbfile-dev libx11-dev libxss-dev libxtst-dev build-essential python3 pkg-config
 
-      - name: Clone VS Code OSS completo
+      - name: Verificar fuente vendorizada de VS Code
         shell: bash
         run: |
-          git clone --depth 1 --branch "$VSCODE_REF" https://github.com/microsoft/vscode ../vscode-src
-          echo "VSCODE_SRC=$GITHUB_WORKSPACE/../vscode-src" >> "$GITHUB_ENV"
+          test -d vscode/src
+          test -f vscode/package.json
+          node -e "const p=require('./vscode/package.json'); console.log('VS Code vendorizado:', p.version)"
 
       - name: Compilar VS Code web (gulp vscode-web)
         shell: bash

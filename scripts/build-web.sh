@@ -1,37 +1,26 @@
 #!/usr/bin/env bash
-# Build the VS Code OSS *web* workbench (vscode-web) and stage it into
-# ./vscode-web so Rustron can serve it via server.ts.
+# Build the VS Code OSS *web* workbench from the vendored tree in ./vscode
+# (full microsoft/vscode 1.152.0 source committed in this repo) and stage
+# the packaged output into ./vscode-web so Rustron can serve it.
 #
-# Upstream requirements (verified against vscode 1.152.0):
-#   - Node 24.23.0+ (same major as .nvmrc) on x64 — `pnpm run preinstall`
-#     refuses Node 22 and arm64 mismatches.
-#   - pnpm workspace install, then: pnpm run gulp vscode-web
-# Output: <clone>/vscode-web/{out,extensions,...} — in vscode 1.152 the
-# gulpfile writes BUILD_ROOT = parent of REPO_ROOT, where REPO_ROOT =
-# dirname(import.meta.dirname) = <clone>/build, so BUILD_ROOT = <clone>
-# (build/gulpfile.vscode.web.ts:21-22,34). The packaged layout renames
-# out-vscode-web/** to out/** and drops .build/web/extensions to
-# extensions/ (gulpfile.vscode.web.ts:37-40).
+# No external clone: the source IS ./vscode. Gulp writes the packaged web
+# build to <vscode>/vscode-web (BUILD_ROOT = clone root, see
+# vscode/build/gulpfile.vscode.web.ts:21-22,34), and we copy that folder
+# to ./vscode-web next to server.ts. One known location, no hunting.
 #
-# Usage:
-#   VSCODE_SRC=/path/to/vscode bun run build:web
-# Defaults to /home/ubuntu/vs-code-src or ./vs-code-src if present.
+# Requirements (upstream): Node 24.23.0+ x64 (same major as .nvmrc),
+# pnpm 12 (packageManager), then: pnpm install && pnpm run gulp vscode-web
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="${VSCODE_SRC:-}"
-if [ -z "$SRC" ]; then
-  for cand in "$ROOT/vs-code-src" "/home/ubuntu/vs-code-src" "$HOME/vs-code-src"; do
-    if [ -d "$cand/src" ]; then SRC="$cand"; break; fi
-  done
-fi
-if [ -z "$SRC" ]; then
-  echo "No se encontró el clon de VS Code. Clónalo y exporta VSCODE_SRC=/ruta" >&2
-  echo "  git clone --depth 1 https://github.com/microsoft/vscode vs-code-src" >&2
+SRC="$ROOT/vscode"
+if [ ! -d "$SRC/src" ]; then
+  echo "ERROR: no se encontró el árbol de VS Code en $SRC" >&2
+  echo "Debe venir vendorizado en el repo (carpeta vscode/)." >&2
   exit 1
 fi
 
-echo "==> VS Code source: $SRC"
+echo "==> VS Code source (vendorizado): $SRC"
 echo "==> Node: $(node --version 2>/dev/null || echo MISSING) ($(uname -m))"
 case "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)" in
   24) ;;

@@ -1,6 +1,6 @@
 # vs-tauri
 
-**Todo Visual Studio Code compilado con Rustron.** El workbench web completo de VS Code OSS (`microsoft/vscode`, v1.152.0) empaquetado dentro de una app **Rustron**: motor Rust (`tao` + `wry`, webview del sistema — WebView2 / WKWebView / WebKitGTK, **sin Chromium, sin Electron**) con proceso principal en **Bun** en vez de Node. El workflow de desarrollo es el de Electron, sin comandos Rust para la app:
+**Todo Visual Studio Code compilado con Rustron, desde este mismo repo.** El árbol completo de VS Code OSS (`microsoft/vscode`, v1.152.0) vive vendorizado en [`vscode/`](vscode/) dentro de este repositorio — sin clonar nada fuera, sin rutas de salida inventadas. Se compila desde ahí y el workbench web resultante se empaqueta dentro de una app **Rustron**: motor Rust (`tao` + `wry`, webview del sistema — WebView2 / WKWebView / WebKitGTK, **sin Chromium, sin Electron**) con proceso principal en **Bun** en vez de Node. El workflow de desarrollo es el de Electron, sin comandos Rust para la app:
 
 ```bash
 bun run start      # desarrolla: Rustron + Bun main + renderer HTML
@@ -8,26 +8,38 @@ bun run package    # empaqueta ./out/vs-tauri-<os>-<arch>/
 bun run make       # package + .tar.gz / .zip
 ```
 
+## Estructura del repo
+
+```
+vs-tauri/
+├── vscode/            # ← VS Code OSS completo vendorizado (1.152.0, sin .git ni artefactos)
+├── scripts/
+│   └── build-web.sh   # compila vscode/ → ./vscode-web (raíz de la app)
+├── server.ts          # servidor Bun del workbench (/static + placeholders upstream)
+├── main.ts            # proceso principal Bun + puente WSL por IPC
+├── cli/rustron.ts     # CLI estilo Electron: start / package / make
+└── .github/workflows/build.yml
+```
+
 ## Compilación en la nube (GitHub Actions)
 
-El workflow `.github/workflows/build.yml` hace exactamente eso en cada push a `main` (y en tags `v*`):
+El workflow `.github/workflows/build.yml` hace exactamente eso en cada push a `main` (y en tags `v*`), **sin clonar VS Code en CI**: el checkout ya trae `vscode/` vendorizado.
 
-1. Clona **VS Code completo** (`microsoft/vscode`, ref configurable con `vars.VSCODE_REF`).
-2. Lo compila con Node 24.23 x64 + pnpm 12: `pnpm run gulp vscode-web` → carpeta `vscode-web/` con el workbench y sus extensiones.
-3. Empaqueta con Rustron: `bun run make` (motor Rustron v0.1.0 desde Releases + Bun + tu `main.ts`/`index.html` + `vscode-web/`).
+1. Instala Bun, Node 24 (VS Code 1.152 exige 24.23 x64) y pnpm 12.26.0.
+2. Compila desde `vscode/`: `pnpm install && pnpm run gulp vscode-web`. Gulp escribe la salida empaquetada en `vscode/vscode-web/` y el script la deja en `./vscode-web/` (raíz de la app), que es donde `server.ts` la sirve y Rustron la empaqueta.
+3. Empaqueta con Rustron: `bun run make` (motor Rustron v0.1.0 desde Releases + Bun + `main.ts`/`index.html` + `vscode-web/`).
 4. Publica artefactos descargables: `vs-tauri-<os>-<arch>` y `vscode-web-<os>-<arch>` para Linux, Windows y macOS.
 
 ## Compilación local
 
 ```bash
-git clone --depth 1 https://github.com/microsoft/vscode vs-code-src   # Node 24.23 x64 + pnpm
-VSCODE_SRC=$PWD/vs-code-src bun run build:web
+bun run build:web    # Node 24.23 x64 + pnpm: compila ./vscode → ./vscode-web
 bun run serve:web    # http://127.0.0.1:49152/
 bun run start        # app Rustron
 bun run make         # paquete final
 ```
 
-`server.ts` (Bun) sirve `vscode-web/` y rellena los placeholders reales del `workbench.html` upstream (`WORKBENCH_WEB_CONFIGURATION`, `WORKBENCH_WEB_BASE_URL`, nonce, NLS), respetando `?folder=` / `?workspace=`. Si falta el build web, muestra una página de estado honesta en vez de un editor falso.
+`server.ts` (Bun) sirve `vscode-web/` bajo `/static` y rellena los placeholders reales del `workbench.html` upstream (`WORKBENCH_WEB_CONFIGURATION`, `WORKBENCH_WEB_BASE_URL`, nonce, NLS), respetando `?folder=` / `?workspace=`. El target `web` de gulp produce el bundle embedder `workbench.web.main.internal.js` (no el shell `workbench.js`, que es del target `server-web`); el servidor reescribe el script cuando falta el shell. Si falta el build web, muestra una página de estado honesta en vez de un editor falso.
 
 ## Extensiones
 
@@ -45,7 +57,7 @@ La extensión oficial `ms-vscode-remote.remote-wsl` es **propietaria de Microsof
 | `ext:list-bundled` | extensiones OSS empaquetadas |
 | `ext:install-remote(vsix, distro?)` | descomprime un `.vsix` aportado por el usuario en `~/.vscode-server/extensions/` de la distro |
 
-En Linux/macOS responden `{ available: false, … }` sin inventar soporte.
+En Linux/macOS responden `{ available: false, … }` sin inventar soporte. **WSL real aún no está verificado** hasta probarlo en un host Windows con `wsl.exe`.
 
 ## Honestidad técnica
 

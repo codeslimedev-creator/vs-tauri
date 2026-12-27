@@ -3,4 +3,5 @@ out/
 vscode-web/
 *.tar.gz
 *.zip
+!vscode/src/vs/base/test/node/zip/fixtures/extract.zip
 .DS_Store
