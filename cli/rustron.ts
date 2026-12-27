@@ -34,7 +34,7 @@ import { join, dirname, resolve, basename, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const REPO = process.env.RUTRON_REPO ?? "codeslimedev-creator/Rustron";
-const VERSION = process.env.RUTRON_VERSION ?? "v0.1.0";
+const VERSION = process.env.RUTRON_VERSION ?? "v0.2.0";
 const MAGIC = Buffer.from("RSTAPv1\0", "utf8");
 
 type Pkg = {

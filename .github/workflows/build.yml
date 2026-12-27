@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  RUTRON_VERSION: v0.1.0
+  RUTRON_VERSION: v0.2.0
 
 jobs:
   build:
