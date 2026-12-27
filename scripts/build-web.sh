@@ -6,7 +6,9 @@
 #   - Node 24.23.0+ (same major as .nvmrc) on x64 — `pnpm run preinstall`
 #     refuses Node 22 and arm64 mismatches.
 #   - pnpm workspace install, then: pnpm run gulp vscode-web
-# Output: ../vscode-web/{out,extensions,...} (BUILD_ROOT sibling of the clone).
+# Output: <clone>/vscode-web/{out,extensions,...} — in vscode 1.152 the
+# gulpfile writes BUILD_ROOT = parent of build/ = the clone root itself
+# (build/gulpfile.vscode.web.ts: REPO_ROOT = dirname(import.meta.dirname)).
 #
 # Usage:
 #   VSCODE_SRC=/path/to/vscode bun run build:web
@@ -42,7 +44,7 @@ fi
 echo "==> gulp vscode-web (compila cliente web + extensiones web)…"
 pnpm run gulp vscode-web
 
-BUILT="$(dirname "$SRC")/vscode-web"
+BUILT="$SRC/vscode-web"
 if [ ! -f "$BUILT/out/vs/code/browser/workbench/workbench.js" ]; then
   echo "ERROR: no apareció $BUILT/out/.../workbench.js" >&2; exit 1
 fi
