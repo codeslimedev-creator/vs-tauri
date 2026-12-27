@@ -94,6 +94,31 @@ jobs:
         shell: bash
         run: bun run make
 
+      - name: Verificar contenido del paquete (no solo el .exe)
+        shell: bash
+        run: |
+          # El zip debe traer motor + Bun + main/server + workbench completo.
+          # Sin esto, un paquete con solo rustron-app.exe pasaba como éxito.
+          ls -la out/
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            test -f out/vs-tauri-win32-x64/rustron-app.exe
+            test -f out/vs-tauri-win32-x64/bun.exe
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            test -f out/vs-tauri-darwin-arm64/rustron-app
+            test -f out/vs-tauri-darwin-arm64/bun
+          else
+            test -f out/vs-tauri-linux-x64/rustron-app
+            test -f out/vs-tauri-linux-x64/bun
+          fi
+          for d in out/vs-tauri-*/; do
+            test -f "$d/server.ts"
+            test -f "$d/main.ts"
+            test -f "$d/index.html"
+            test -f "$d/vscode-web/out/vs/workbench/workbench.web.main.internal.js" || test -f "$d/vscode-web/out/vs/code/browser/workbench/workbench.js"
+            test -d "$d/vscode-web/extensions"
+            echo "OK paquete: $d ($(du -sh "$d" | cut -f1), $(find "$d" -type f | wc -l) archivos)"
+          done
+
       - name: Subir paquete Rustron
         uses: actions/upload-artifact@v4
         with:

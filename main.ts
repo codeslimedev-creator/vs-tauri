@@ -10,10 +10,17 @@
 //   ext:list-bundled -> OSS extensions shipped in vscode-web/extensions/
 //   ext:install-remote -> install a .vsix into the distro's ~/.vscode-server
 //                         extensions dir (does NOT bundle Microsoft binaries)
+//
+// Startup: Rustron only spawns this file (`bun run main.ts`). Nothing
+// starts server.ts automatically, so this main process must launch it as
+// a child (using the bun/bun.exe shipped next to rustron-app) and wait
+// for http://127.0.0.1:49152/api/status before index.html can load the
+// workbench iframe. Without this, the packaged zip contains VS Code but
+// the app window only shows the fallback page.
 import { createInterface } from "node:readline";
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 
 type Handler = (args: any[]) => any;
 const handlers = new Map<string, Handler>();
@@ -32,6 +39,68 @@ const ROOT = resolve(import.meta.dir);
 const WEB_DIR = join(ROOT, "vscode-web");
 const EXT_DIR = join(WEB_DIR, "extensions");
 const IS_WIN = process.platform === "win32";
+const WEB_PORT = Number(process.env.PORT ?? 49152);
+const WEB_HOST = process.env.HOST ?? "127.0.0.1";
+const SERVER_URL = `http://${WEB_HOST}:${WEB_PORT}`;
+
+let webServer: ChildProcess | null = null;
+let webServerReady: Promise<boolean> | null = null;
+
+function bundledBun(): string {
+  const name = IS_WIN ? "bun.exe" : "bun";
+  const local = join(ROOT, name);
+  return existsSync(local) ? local : name;
+}
+
+async function webServerResponds(): Promise<boolean> {
+  try {
+    const r = await fetch(`${SERVER_URL}/api/status`, { signal: AbortSignal.timeout(800) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+function startWebServer(): Promise<boolean> {
+  if (webServerReady) return webServerReady;
+  webServerReady = (async () => {
+    if (await webServerResponds()) return true;
+    const serverTs = join(ROOT, "server.ts");
+    if (!existsSync(serverTs)) {
+      console.log(JSON.stringify({ log: `vs-tauri: server.ts no encontrado en ${ROOT}; se sirve la página de estado` }));
+      return false;
+    }
+    const bun = bundledBun();
+    console.log(JSON.stringify({ log: `vs-tauri: arrancando server.ts con ${bun} en ${SERVER_URL}` }));
+    webServer = spawn(bun, [serverTs], {
+      cwd: ROOT,
+      stdio: ["ignore", "inherit", "inherit"],
+      env: { ...process.env, PORT: String(WEB_PORT), HOST: WEB_HOST },
+    });
+    webServer.on("error", (e) => {
+      console.log(JSON.stringify({ log: `vs-tauri: no se pudo arrancar server.ts: ${String(e)}` }));
+    });
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      if (await webServerResponds()) return true;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    console.log(JSON.stringify({ log: `vs-tauri: server.ts no respondió en ${SERVER_URL} tras 15s` }));
+    return false;
+  })();
+  return webServerReady;
+}
+
+function stopWebServer() {
+  if (webServer && !webServer.killed) {
+    try { webServer.kill(); } catch {}
+  }
+  webServer = null;
+}
+
+process.on("exit", stopWebServer);
+process.on("SIGINT", () => { stopWebServer(); process.exit(0); });
+process.on("SIGTERM", () => { stopWebServer(); process.exit(0); });
 
 function run(cmd: string, args: string[], timeoutMs = 30_000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((res, rej) => {
@@ -62,12 +131,14 @@ handle("ping", (args) => ({ pong: args[0] ?? null, runtime: "bun " + process.ver
 handle("app:info", () => ({
   name: "vs-tauri",
   engine: "rustron: rust + tao + wry (system webview, no Chromium)",
-  mainProcess: "bun " + process.versions.bun,
+  mainProcess: "bun " + (process.versions.bun ?? "?"),
   platform: process.platform,
   webBuildPresent: existsSync(join(WEB_DIR, "out", "vs", "workbench", "workbench.web.main.internal.js")),
   bundledExtensions: listBundled().length,
 }));
 handle("ext:list-bundled", () => listBundled());
+handle("web:start", async () => ({ ready: await startWebServer(), url: SERVER_URL }));
+handle("web:status", async () => ({ ready: await webServerResponds(), url: SERVER_URL }));
 
 handle("wsl:status", async () => {
   if (!wslAvailable()) {
@@ -116,8 +187,14 @@ handle("ext:install-remote", async (args) => {
 });
 
 on("renderer:ready", () => {
+  void startWebServer();
   send("saludo", { desde: "bun main process (vs-tauri)", wsl: wslAvailable() ? "windows host" : `no disponible en ${process.platform}` });
 });
+
+// Arranca el servidor del workbench nada más abrir el proceso principal.
+// index.html hace probe() contra /api/status; si el servidor aún no está,
+// reintenta al pulsar recargar o al invocar web:start.
+void startWebServer();
 
 // ---- NDJSON bridge (do not edit unless you change crates/rustron/src/bun.rs) ----
 const rl = createInterface({ input: process.stdin });
