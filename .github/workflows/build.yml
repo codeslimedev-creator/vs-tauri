@@ -97,27 +97,36 @@ jobs:
       - name: Verificar contenido del paquete (no solo el .exe)
         shell: bash
         run: |
-          # El zip debe traer motor + Bun + main/server + workbench completo.
-          # Sin esto, un paquete con solo rustron-app.exe pasaba como éxito.
+          # `bun run make` produce UN ejecutable single-file con todo
+          # embebido (bundle RSTAPv1): motor + Bun + main/server/index +
+          # vscode-web/. Verificamos el footer y el manifiesto reales;
+          # un .exe pelado sin bundle debe FALLAR aquí.
           ls -la out/
+          EXE=""
           if [ "$RUNNER_OS" = "Windows" ]; then
-            test -f out/vs-tauri-win32-x64/rustron-app.exe
-            test -f out/vs-tauri-win32-x64/bun.exe
+            EXE="out/vs-tauri-win32-x64/vs-tauri.exe"
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            test -f out/vs-tauri-darwin-arm64/rustron-app
-            test -f out/vs-tauri-darwin-arm64/bun
+            EXE="out/vs-tauri-darwin-arm64/vs-tauri"
           else
-            test -f out/vs-tauri-linux-x64/rustron-app
-            test -f out/vs-tauri-linux-x64/bun
+            EXE="out/vs-tauri-linux-x64/vs-tauri"
           fi
-          for d in out/vs-tauri-*/; do
-            test -f "$d/server.ts"
-            test -f "$d/main.ts"
-            test -f "$d/index.html"
-            test -f "$d/vscode-web/out/vs/workbench/workbench.web.main.internal.js" || test -f "$d/vscode-web/out/vs/code/browser/workbench/workbench.js"
-            test -d "$d/vscode-web/extensions"
-            echo "OK paquete: $d ($(du -sh "$d" | cut -f1), $(find "$d" -type f | wc -l) archivos)"
-          done
+          test -f "$EXE"
+          python3 - "$EXE" <<'PY'
+          import struct, json, sys
+          p = sys.argv[1]
+          data = open(p, "rb").read()
+          assert data[-24:-16] == b"RSTAPv1\0", "falta footer RSTAPv1 (no es single-file)"
+          mlen, moff = struct.unpack("<QQ", data[-16:])
+          m = json.loads(data[moff:moff + mlen])
+          paths = {f["path"] for f in m["files"]}
+          for need in ("main.ts", "server.ts", "index.html"):
+              assert need in paths, f"falta {need} en el bundle"
+          assert any(p.startswith("vscode-web/out/vs/workbench/workbench.web.main.internal.js") for p in paths), "falta workbench en vscode-web/"
+          assert any(p.startswith("vscode-web/extensions/") for p in paths), "faltan extensions en vscode-web/"
+          assert m.get("bun_file"), "falta bun_file embebido"
+          assert "vscode-web" in m.get("extract", []), "vscode-web debe extraerse en runtime"
+          print(f"OK single-file: {p} ({len(data)/1048576:.1f} MiB, {len(paths)} archivos embebidos, bun={m['bun_file']})")
+          PY
 
       - name: Subir paquete Rustron
         uses: actions/upload-artifact@v4

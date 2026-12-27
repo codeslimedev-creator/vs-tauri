@@ -4,8 +4,8 @@
 
 ```bash
 bun run start      # desarrolla: Rustron + Bun main + renderer HTML
-bun run package    # empaqueta ./out/vs-tauri-<os>-<arch>/
-bun run make       # package + .tar.gz / .zip
+bun run package    # UN ejecutable single-file en ./out/vs-tauri-<os>-<arch>/vs-tauri(.exe)
+bun run make       # single-file + copia comprimida .tar.gz / .zip
 ```
 
 ## Estructura del repo
@@ -27,7 +27,7 @@ El workflow `.github/workflows/build.yml` hace exactamente eso en cada push a `m
 
 1. Instala Bun, Node 24 (VS Code 1.152 exige 24.23 x64) y pnpm 12.26.0.
 2. Compila desde `vscode/`: `pnpm install && pnpm run gulp vscode-web`. Como el árbol vive en `vscode/`, `BUILD_ROOT` de gulp es la raíz de la app y la salida empaquetada queda directamente en `./vscode-web/`, que es donde `server.ts` la sirve y Rustron la empaqueta — sin copia intermedia.
-3. Empaqueta con Rustron: `bun run make` (motor Rustron v0.1.0 desde Releases + Bun + `main.ts`/`index.html` + `vscode-web/`).
+3. Empaqueta con Rustron: `bun run make` produce **un único ejecutable** (`vs-tauri.exe` en Windows, `vs-tauri` en Linux/macOS) con todo embebido dentro: motor Rustron + Bun + `main.ts`/`server.ts`/`index.html` + `vscode-web/` completo. Formato `RSTAPv1` (ver `bundle.rs` en el repo Rustron).
 4. Publica artefactos descargables: `vs-tauri-<os>-<arch>` y `vscode-web-<os>-<arch>` para Linux, Windows y macOS.
 
 ## Compilación local
@@ -41,14 +41,14 @@ corepack enable && corepack prepare pnpm@12.26.0 --activate   # pnpm del package
 bun run build:web    # Node 24.23 x64 + pnpm: compila ./vscode → ./vscode-web
 bun run serve:web    # http://127.0.0.1:49152/
 bun run start        # app Rustron (ventana con el workbench)
-bun run make         # paquete final en out/vs-tauri-<os>-<arch>-<version>.zip|.tar.gz
+bun run make         # UN ejecutable en out/vs-tauri-<os>-<arch>/vs-tauri(.exe) + .tar.gz/.zip
 ```
 
 En Windows (PowerShell) es lo mismo: instala Bun y Node 24 LTS x64, activa pnpm con corepack y ejecuta los `bun run …` desde la raíz del repo. `bun run make` descarga el motor Rustron de Releases y deja el paquete listo para repartir.
 
-### Qué trae el zip y cómo se ejecuta
+### Qué trae el paquete y cómo se ejecuta
 
-El `.zip`/`.tar.gz` de `bun run make` **no es un único ejecutable**: es una carpeta de app estilo Electron que contiene `rustron-app.exe` (motor Rust), `bun.exe` (proceso principal), `main.ts`, `server.ts`, `index.html`, `package.json` y la carpeta completa `vscode-web/` con el workbench compilado y sus extensiones OSS. Al abrir `rustron-app.exe`, Rustron lanza `bun.exe run main.ts`; `main.ts` arranca `server.ts` en `http://127.0.0.1:49152/` y el renderer carga ahí el workbench. Si solo copias el `.exe` suelto a otro sitio, la app no encontrará `main.ts`/`vscode-web/` junto a él y mostrará la página de estado: hay que repartir y ejecutar la carpeta completa descomprimida.
+`bun run make` produce **un único ejecutable autocontenido** (como el build portable de Electron, pero con el webview del sistema en vez de Chromium): `vs-tauri.exe` (Windows) o `vs-tauri` (Linux/macOS). Dentro viajan, en un bundle embebido `RSTAPv1`: el motor Rustron, el binario de Bun, `main.ts`, `server.ts`, `index.html` y la carpeta completa `vscode-web/` con el workbench compilado y sus extensiones OSS. **Copia ese único archivo a cualquier carpeta y ejecútalo**: no necesita nada al lado. Al arrancar, el renderer se sirve desde memoria vía `rustron://app/`; Bun, `main.ts`, `server.ts` y `vscode-web/` se extraen solos a una carpeta temporal; `main.ts` lanza `server.ts` en `http://127.0.0.1:49152/` y el workbench se carga en el iframe. El `.tar.gz`/`.zip` que acompaña es solo la copia comprimida de ese mismo ejecutable para repartirlo. (El antiguo layout de carpeta con archivos sueltos sigue disponible con `bun run package --folder` / `make --folder`, solo por compatibilidad.)
 
 `server.ts` (Bun) sirve `vscode-web/` bajo `/static` y rellena los placeholders reales del `workbench.html` upstream (`WORKBENCH_WEB_CONFIGURATION`, `WORKBENCH_WEB_BASE_URL`, nonce, NLS), respetando `?folder=` / `?workspace=`. El target `web` de gulp produce el bundle embedder `workbench.web.main.internal.js` (no el shell `workbench.js`, que es del target `server-web`); el servidor reescribe el script cuando falta el shell. Si falta el build web, muestra una página de estado honesta en vez de un editor falso.
 
